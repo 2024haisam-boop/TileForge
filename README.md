@@ -1,5 +1,34 @@
 # TileForge
 
-TileForge is a C++17 operating systems lab project that renders deterministic terrain maps in tiles. A supervisor schedules work across worker processes using pipes, with crash recovery and benchmarking.
+TileForge renders a terrain map with several processes. A supervisor splits the map into tiles, picks the next one with a CPU scheduling policy, and sends it to one of up to four worker processes over pipes. If a worker dies, its tile is retried. If the program stops, the next run picks up from the tiles already saved.
 
-Build instructions arrive with the foundation PR.
+It is an Operating Systems lab project in C++17 for Ubuntu.
+
+## Build and test
+
+```sh
+sudo apt install g++ cmake make
+cmake -S . -B build
+cmake --build build -j"$(nproc)"
+ctest --test-dir build --output-on-failure -j"$(nproc)"
+```
+
+On Windows, use WSL or this container:
+
+```sh
+docker run --rm -it -v "$PWD:/src" -w /src ubuntu:24.04 bash
+```
+
+Add `-DTILEFORGE_SANITIZE=ON` to the first `cmake` command to build with AddressSanitizer and UBSan. CI runs both builds on every pull request.
+
+## Status
+
+The build, tests and shared interfaces are in place. The modules land in separate pull requests, listed in the [team plan](docs/team-plan.md).
+
+## Documents
+
+- [Requirements](docs/requirements.md)
+- [Architecture and shared interfaces](docs/architecture.md)
+- [Team plan](docs/team-plan.md)
+- [Contributing](CONTRIBUTING.md)
+- [Test results](docs/test-results.md)
