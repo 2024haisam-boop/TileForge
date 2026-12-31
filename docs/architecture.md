@@ -22,6 +22,7 @@ The headers in `include/tileforge/` are the contract between modules. This page 
 | `tile_store.hpp` | tile files, publish, recovery | Qossain |
 | `engine.hpp` | supervisor loop | Saad |
 | `metrics.hpp` | wait, turnaround and throughput from events | Raybaal |
+| `bench.hpp` | repeated runs, medians, speedup, CSV | Raybaal |
 
 ## Supervisor
 
