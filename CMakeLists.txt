@@ -18,6 +18,9 @@ option(TILEFORGE_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
 
 add_library(tileforge_options INTERFACE)
 target_compile_options(tileforge_options INTERFACE -Wall -Wextra -Wpedantic -Werror)
+# GCC fuses multiply-adds on CPUs such as ARM64, which changes the last bits of a
+# result. Turn that off so a seed gives the same map on every machine.
+target_compile_options(tileforge_options INTERFACE -ffp-contract=off)
 if(TILEFORGE_SANITIZE)
   target_compile_options(tileforge_options INTERFACE
     -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
