@@ -26,6 +26,8 @@ class MetricsCollector {
  public:
   explicit MetricsCollector(const std::vector<Tile>& tiles);
 
+  // Throws std::invalid_argument for an event that cannot follow the tile's
+  // earlier ones, such as a second publish. Timings from such a run are wrong.
   void on_event(const Event& event);
 
   // Throws std::runtime_error unless the run finished with every queued tile
@@ -33,15 +35,19 @@ class MetricsCollector {
   RunMetrics result() const;
 
  private:
+  enum class Stage { Queued, Running, Published, Failed };
+
   struct Timing {
+    Stage stage = Stage::Queued;
     bool high = false;
     std::uint64_t queued_us = 0;
     std::uint64_t ready_us = 0;
     std::uint64_t wait_us = 0;
-    std::optional<std::uint64_t> published_us;
+    std::uint64_t published_us = 0;
   };
 
-  Timing& timing_for(const Event& event);
+  // Moves the event's tile from one stage to the next.
+  Timing& advance(const Event& event, Stage from, Stage to);
 
   std::map<std::uint32_t, bool> is_high_;
   std::map<std::uint32_t, Timing> timings_;  // tiles queued in this run
