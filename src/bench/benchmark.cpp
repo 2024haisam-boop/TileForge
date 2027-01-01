@@ -1,8 +1,10 @@
 #include "tileforge/bench.hpp"
 
 #include <algorithm>
+#include <locale>
 #include <map>
 #include <ostream>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -48,8 +50,16 @@ double median_of(const std::vector<const RunMetrics*>& runs, Field field) {
   return median(std::move(values));
 }
 
-std::string number(double value) {
+// CSV text always uses '.' for decimals and no digit grouping, whatever locale
+// the program or the output stream has.
+std::ostringstream csv_buffer() {
   std::ostringstream text;
+  text.imbue(std::locale::classic());
+  return text;
+}
+
+std::string number(double value) {
+  std::ostringstream text = csv_buffer();
   text.setf(std::ios::fixed);
   text.precision(3);
   text << value;
@@ -64,13 +74,37 @@ void write_metrics(std::ostream& out, const RunMetrics& metrics) {
       << number(metrics.avg_turnaround_ms) << ',' << number(metrics.avg_high_wait_ms);
 }
 
+// Checks everything up front, so a bad value cannot waste the runs before it.
+// A repeated policy or worker count is rejected because its runs would be
+// counted together and no longer match `repeats`.
+void validate_plan(const BenchPlan& plan) {
+  if (plan.policies.empty() || plan.workers.empty() || plan.repeats == 0) {
+    throw std::invalid_argument("a benchmark needs a policy, a worker count and a repeat");
+  }
+  if (plan.work_dir.empty()) throw std::invalid_argument("work_dir must not be empty");
+  if (std::set<Policy>(plan.policies.begin(), plan.policies.end()).size() != plan.policies.size()) {
+    throw std::invalid_argument("a policy is listed twice");
+  }
+  if (std::set<std::uint32_t>(plan.workers.begin(), plan.workers.end()).size() != plan.workers.size()) {
+    throw std::invalid_argument("a worker count is listed twice");
+  }
+
+  RunConfig config = plan.base;
+  config.run_dir = plan.work_dir;
+  for (const Policy policy : plan.policies) {
+    for (const std::uint32_t workers : plan.workers) {
+      config.policy = policy;
+      config.workers = workers;
+      validate(config);
+    }
+  }
+}
+
 }  // namespace
 
 std::vector<BenchRow> run_benchmark(const BenchPlan& plan, const std::vector<Tile>& tiles,
                                     const BenchRunFn& run) {
-  if (plan.policies.empty() || plan.workers.empty() || plan.repeats == 0) {
-    throw std::invalid_argument("a benchmark needs a policy, a worker count and a repeat");
-  }
+  validate_plan(plan);
 
   std::vector<BenchRow> rows;
   // Repeats are the outer loop, so a slow spell on the machine is spread over
@@ -83,7 +117,6 @@ std::vector<BenchRow> run_benchmark(const BenchPlan& plan, const std::vector<Til
         config.workers = workers;
         config.run_dir = plan.work_dir / (std::string(to_string(policy)) + "-w" +
                                           std::to_string(workers) + "-r" + std::to_string(repeat));
-        validate(config);
 
         const ScopedRunDir run_dir(config.run_dir);
         MetricsCollector metrics(tiles);
@@ -135,24 +168,28 @@ std::vector<BenchSummary> summarize(const std::vector<BenchRow>& rows) {
 }
 
 void write_runs_csv(std::ostream& out, const RunConfig& base, const std::vector<BenchRow>& rows) {
-  out << "seed,tiles_x,tiles_y,tile_size,policy,workers,repeat,tiles,retries,render_ms,"
+  std::ostringstream csv = csv_buffer();
+  csv << "seed,tiles_x,tiles_y,tile_size,policy,workers,repeat,tiles,retries,render_ms,"
          "tiles_per_sec,avg_wait_ms,avg_turnaround_ms,avg_high_wait_ms\n";
   for (const BenchRow& row : rows) {
-    out << base.seed << ',' << base.tiles_x << ',' << base.tiles_y << ',' << base.tile_size << ','
+    csv << base.seed << ',' << base.tiles_x << ',' << base.tiles_y << ',' << base.tile_size << ','
         << to_string(row.policy) << ',' << row.workers << ',' << row.repeat << ',';
-    write_metrics(out, row.metrics);
-    out << '\n';
+    write_metrics(csv, row.metrics);
+    csv << '\n';
   }
+  out << csv.str();
 }
 
 void write_summary_csv(std::ostream& out, const std::vector<BenchSummary>& summaries) {
-  out << "policy,workers,runs,tiles,total_retries,median_render_ms,median_tiles_per_sec,"
+  std::ostringstream csv = csv_buffer();
+  csv << "policy,workers,runs,tiles,total_retries,median_render_ms,median_tiles_per_sec,"
          "median_avg_wait_ms,median_avg_turnaround_ms,median_avg_high_wait_ms,speedup\n";
   for (const BenchSummary& summary : summaries) {
-    out << to_string(summary.policy) << ',' << summary.workers << ',' << summary.runs << ',';
-    write_metrics(out, summary.median);
-    out << ',' << number(summary.speedup) << '\n';
+    csv << to_string(summary.policy) << ',' << summary.workers << ',' << summary.runs << ',';
+    write_metrics(csv, summary.median);
+    csv << ',' << number(summary.speedup) << '\n';
   }
+  out << csv.str();
 }
 
 }  // namespace tileforge

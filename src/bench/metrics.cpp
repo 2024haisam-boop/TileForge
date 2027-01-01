@@ -9,12 +9,16 @@ MetricsCollector::MetricsCollector(const std::vector<Tile>& tiles) {
   for (const Tile& tile : tiles) is_high_[tile.id] = tile.priority == TilePriority::High;
 }
 
-MetricsCollector::Timing& MetricsCollector::timing_for(const Event& event) {
+MetricsCollector::Timing& MetricsCollector::advance(const Event& event, Stage from, Stage to) {
   if (!event.tile_id) throw std::invalid_argument("tile event has no tile id");
   const auto found = timings_.find(*event.tile_id);
   if (found == timings_.end()) {
     throw std::invalid_argument("tile " + std::to_string(*event.tile_id) + " was never queued");
   }
+  if (found->second.stage != from) {
+    throw std::invalid_argument("event out of order for tile " + std::to_string(*event.tile_id));
+  }
+  found->second.stage = to;
   return found->second;
 }
 
@@ -28,26 +32,30 @@ void MetricsCollector::on_event(const Event& event) {
       Timing timing;
       timing.high = is_high_.at(*event.tile_id);
       timing.queued_us = timing.ready_us = event.t_us;
-      timings_[*event.tile_id] = timing;
+      if (!timings_.emplace(*event.tile_id, timing).second) {
+        throw std::invalid_argument("tile " + std::to_string(*event.tile_id) + " was queued twice");
+      }
       break;
     }
     case EventType::TileDispatched: {
-      Timing& timing = timing_for(event);
+      Timing& timing = advance(event, Stage::Queued, Stage::Running);
       timing.wait_us += event.t_us - timing.ready_us;
       break;
     }
     case EventType::TileRequeued:
-      timing_for(event).ready_us = event.t_us;
+      advance(event, Stage::Running, Stage::Queued).ready_us = event.t_us;
       ++retries_;
       break;
     case EventType::TilePublished:
-      timing_for(event).published_us = event.t_us;
+      advance(event, Stage::Running, Stage::Published).published_us = event.t_us;
+      break;
+    case EventType::TileFailed:  // result() reports it
+      advance(event, Stage::Running, Stage::Failed);
       break;
     case EventType::RunFinished:
       finished_us_ = event.t_us;
       break;
     case EventType::TileRecovered:
-    case EventType::TileFailed:  // result() reports it: the tile has no publish time
     case EventType::WorkerSpawned:
     case EventType::WorkerExited:
     case EventType::RunStopped:
@@ -64,11 +72,11 @@ RunMetrics MetricsCollector::result() const {
   double high_wait_us = 0;
   std::uint32_t high_tiles = 0;
   for (const auto& [id, timing] : timings_) {
-    if (!timing.published_us) {
+    if (timing.stage != Stage::Published) {
       throw std::runtime_error("tile " + std::to_string(id) + " was not published");
     }
     wait_us += static_cast<double>(timing.wait_us);
-    turnaround_us += static_cast<double>(*timing.published_us - timing.queued_us);
+    turnaround_us += static_cast<double>(timing.published_us - timing.queued_us);
     if (timing.high) {
       high_wait_us += static_cast<double>(timing.wait_us);
       ++high_tiles;

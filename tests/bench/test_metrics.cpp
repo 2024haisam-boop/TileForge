@@ -89,6 +89,24 @@ void incomplete_runs_are_rejected() {
   CHECK_THROWS(unknown.on_event(at(1, EventType::TileDispatched, 0)), std::invalid_argument);
 }
 
+// Each of these would otherwise give believable but wrong averages.
+void impossible_event_orders_are_rejected() {
+  const auto rejects = [](std::initializer_list<Event> before, const Event& bad) {
+    MetricsCollector metrics(kTiles);
+    feed(metrics, before);
+    CHECK_THROWS(metrics.on_event(bad), std::invalid_argument);
+  };
+  const Event queued = at(0, EventType::TileQueued, 0);
+  const Event dispatched = at(1, EventType::TileDispatched, 0);
+  const Event published = at(5, EventType::TilePublished, 0);
+
+  rejects({queued}, queued);
+  rejects({queued}, published);
+  rejects({queued, dispatched}, at(2, EventType::TileDispatched, 0));
+  rejects({queued, dispatched, published}, at(50, EventType::TilePublished, 0));
+  rejects({queued, dispatched, published}, at(50, EventType::TileRequeued, 0));
+}
+
 }  // namespace
 
 int main() {
@@ -96,4 +114,5 @@ int main() {
   time_on_a_dead_worker_is_not_wait();
   recovered_tiles_are_not_counted();
   incomplete_runs_are_rejected();
+  impossible_event_orders_are_rejected();
 }

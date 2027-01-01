@@ -41,7 +41,8 @@ using BenchRunFn = std::function<void(const RunConfig&, const std::vector<Tile>&
 
 // Runs every policy and worker count `repeats` times. Each run gets a new, empty
 // directory under work_dir, removed afterwards, so no run reuses saved tiles.
-// Throws std::runtime_error if a run directory already exists.
+// Throws std::invalid_argument for a bad plan before starting any run, and
+// std::runtime_error if a run directory already exists.
 std::vector<BenchRow> run_benchmark(const BenchPlan& plan, const std::vector<Tile>& tiles,
                                     const BenchRunFn& run);
 
