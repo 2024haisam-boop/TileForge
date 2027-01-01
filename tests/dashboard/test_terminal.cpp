@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -111,6 +112,15 @@ void exercise(Scenario scenario, std::string_view keys, Policy expected) {
     }
   }
   CHECK(created == (scenario != Scenario::Cancel));
+  // The screen is blanked once; later frames replace rows in place.
+  std::string output;
+  char buffer[4096];
+  CHECK(fcntl(master, F_SETFL, O_NONBLOCK) == 0);
+  for (ssize_t n; (n = read(master, buffer, sizeof(buffer))) > 0;) {
+    output.append(buffer, static_cast<std::size_t>(n));
+  }
+  const auto blank = output.find("\033[2J");
+  CHECK(blank != std::string::npos && output.find("\033[2J", blank + 1) == std::string::npos);
   termios after{};
   CHECK(tcgetattr(terminal, &after) == 0);
   CHECK(after.c_lflag == before.c_lflag && after.c_iflag == before.c_iflag);

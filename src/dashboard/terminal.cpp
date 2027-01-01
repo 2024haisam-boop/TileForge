@@ -8,6 +8,7 @@
 
 #include <cerrno>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -71,14 +72,32 @@ class Terminal {
     if (!write_all(output_, "\033[?1049h\033[?25l")) fail("enter dashboard");
   }
 
-  void draw(const DashboardState& state) const {
+  void draw(const DashboardState& state) {
     winsize size{};
     TerminalSize screen;
     if (ioctl(output_, TIOCGWINSZ, &size) == 0 && size.ws_col && size.ws_row) {
       screen = {size.ws_col, size.ws_row};
     }
     const std::string frame = render_frame(state, screen);
-    if (!write_all(output_, "\033[H\033[2J" + frame)) fail("draw dashboard");
+    const bool resized = screen.columns != screen_.columns || screen.rows != screen_.rows;
+    if (!resized && frame == shown_) return;
+
+    // Replace one row at a time. Blanking the whole screen for every frame
+    // flickers when the terminal paints before the rest of the frame arrives.
+    std::string out = resized ? "\033[2J\033[H" : "\033[H";
+    std::size_t rows = 1;
+    out += "\033[2K";
+    for (const char ch : frame) {
+      out += ch;
+      if (ch == '\n') {
+        out += "\033[2K";
+        ++rows;
+      }
+    }
+    if (rows < screen.rows) out += "\n\033[J";  // Rows left over from a taller frame.
+    if (!write_all(output_, out)) fail("draw dashboard");
+    shown_ = frame;
+    screen_ = screen;
   }
 
   char key(int timeout_ms) const {
@@ -96,6 +115,8 @@ class Terminal {
   int input_;
   int output_;
   termios saved_{};
+  std::string shown_;
+  TerminalSize screen_{0, 0};
 };
 
 }  // namespace
