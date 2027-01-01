@@ -7,7 +7,7 @@ It is an Operating Systems lab project in C++17 for Ubuntu.
 ## Build and test
 
 ```sh
-sudo apt install g++ cmake make
+sudo apt update && sudo apt install -y g++ cmake make
 cmake -S . -B build
 cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure -j"$(nproc)"
@@ -18,6 +18,8 @@ On Windows, use WSL or this container:
 ```sh
 docker run --rm -it -v "$PWD:/src" -w /src ubuntu:24.04 bash
 ```
+
+The container runs as root and has no `sudo`, so install the tools there with `apt update && apt install -y g++ cmake make`.
 
 Add `-DTILEFORGE_SANITIZE=ON` to the first `cmake` command to build with AddressSanitizer and UBSan. CI runs both builds on every pull request.
 

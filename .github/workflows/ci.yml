@@ -22,7 +22,7 @@ jobs:
           - name: sanitizers
             flags: -DCMAKE_BUILD_TYPE=Debug -DTILEFORGE_SANITIZE=ON
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cmake -S . -B build ${{ matrix.flags }}
       - run: cmake --build build -j"$(nproc)"
       - run: ctest --test-dir build --output-on-failure -j"$(nproc)"
