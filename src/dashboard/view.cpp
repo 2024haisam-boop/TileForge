@@ -152,9 +152,16 @@ std::string render_frame(const DashboardState& state, TerminalSize size, bool co
 
   const auto& recent = state.recent();
   if (!recent.empty() && size.rows - lines.size() >= 2) {
-    add("Recent events");
-    const auto shown = std::min(size.rows - lines.size(), recent.size());
-    for (auto i = recent.size() - shown; i < recent.size(); ++i) add(describe(recent[i]));
+    const auto shown = std::min(size.rows - lines.size() - 1, recent.size());
+    const auto first = recent.end() - shown;
+    // A single step can produce more events than fit on the screen.
+    const auto exited = [](const Event& event) { return event.type == EventType::WorkerExited; };
+    if (state.last_exit() && std::none_of(first, recent.end(), exited)) {
+      add("Recent events | " + describe(*state.last_exit()));
+    } else {
+      add("Recent events");
+    }
+    for (auto it = first; it != recent.end(); ++it) add(describe(*it));
   }
 
   std::string frame;

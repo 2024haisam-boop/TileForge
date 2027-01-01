@@ -98,6 +98,24 @@ void large_grid_follows_busy_worker() {
     for (unsigned height = 0; height <= 27; ++height) fits(state, {width, height});
   }
   fits(state, {120, 90});
+
+  // A replacement and subsequent dispatches can evict the exit before a redraw.
+  state.on_event({EventType::WorkerExited, 4300, 3, 2345, 4095, 1, 0, "signal 9"});
+  state.on_event({EventType::TileRequeued, 4400, 3, 2345, 4095, 1});
+  state.on_event({EventType::WorkerSpawned, 4500, 3, 2346});
+  state.on_event({EventType::TileDispatched, 4600, 3, 2346, 4095, 2});
+  state.on_event({EventType::TilePublished, 4700, 3, 2346, 4095, 2});
+  for (std::uint32_t i = 0; i < 3; ++i) {
+    state.on_event({EventType::TileDispatched, 4800 + 2 * i, 3, 2346, i, 1});
+    state.on_event({EventType::TilePublished, 4801 + 2 * i, 3, 2346, i, 1});
+  }
+  const auto burst = plain(render_frame(state, {80, 24}));
+  CHECK(burst.find("Worker exited w3 PID 2345") != std::string::npos);
+  CHECK(burst.find("signal 9") != std::string::npos && burst.find("retries 1") != std::string::npos);
+  CHECK(burst.find("Worker 3  PID 2346  idle") != std::string::npos);
+  CHECK(burst.find("Saved 4/4096") != std::string::npos);
+  CHECK(state.count(TileState::Queued) == 4092 && state.count(TileState::Running) == 0);
+  fits(state, {80, 24});
 }
 
 }  // namespace
