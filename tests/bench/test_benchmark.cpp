@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <locale>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -62,6 +63,27 @@ void existing_data_is_never_deleted(const fs::path& work_dir) {
   CHECK(fs::exists(existing / "keep"));
 }
 
+void bad_plans_fail_before_any_run(const fs::path& work_dir) {
+  const auto rejects = [&](auto change) {
+    BenchPlan plan = make_plan(work_dir);
+    change(plan);
+    int runs = 0;
+    const auto run = [&runs](const RunConfig&, const std::vector<Tile>&, const EventSink& sink) {
+      ++runs;
+      fake_run(sink, 1);
+    };
+    CHECK_THROWS(run_benchmark(plan, kTiles, run), std::invalid_argument);
+    CHECK(runs == 0);
+  };
+  rejects([](BenchPlan& plan) { plan.workers = {1, 2, kMaxWorkers + 1}; });
+  rejects([](BenchPlan& plan) { plan.workers = {1, 2, 1}; });
+  rejects([](BenchPlan& plan) { plan.policies = {Policy::Sjf, Policy::Sjf}; });
+  rejects([](BenchPlan& plan) { plan.policies.clear(); });
+  rejects([](BenchPlan& plan) { plan.repeats = 0; });
+  rejects([](BenchPlan& plan) { plan.work_dir.clear(); });
+  CHECK(!fs::exists(work_dir));
+}
+
 void medians_and_speedup() {
   std::vector<BenchRow> rows;
   const auto add = [&rows](std::uint32_t workers, std::initializer_list<double> times) {
@@ -110,13 +132,41 @@ void csv_layout() {
         "sjf,2,1,64,0,12.500,5120.000,4.000,6.250,,\n");
 }
 
+// Some locales write 12.5 as "12,5" and 4096 as "4.096", which breaks a CSV.
+void csv_ignores_the_locale() {
+  struct CommaDecimal : std::numpunct<char> {
+    char do_decimal_point() const override { return ','; }
+    char do_thousands_sep() const override { return '.'; }
+    std::string do_grouping() const override { return "\3"; }
+  };
+  BenchRow row;
+  row.workers = 1;
+  row.repeat = 1;
+  row.metrics.tiles = 4096;
+  row.metrics.render_ms = 12.5;
+  const auto both_files = [&row] {
+    std::ostringstream out;
+    write_runs_csv(out, RunConfig{}, {row});
+    write_summary_csv(out, summarize({row}));
+    return out.str();
+  };
+
+  const std::string expected = both_files();
+  const std::locale before = std::locale::global(std::locale(std::locale::classic(), new CommaDecimal));
+  const std::string actual = both_files();
+  std::locale::global(before);
+  CHECK(actual == expected);
+}
+
 }  // namespace
 
 int main() {
   const fs::path root = fs::temp_directory_path() / ("tileforge-bench-" + std::to_string(::getpid()));
   every_run_starts_clean_and_is_removed(root / "clean");
   existing_data_is_never_deleted(root / "existing");
+  bad_plans_fail_before_any_run(root / "bad");
   medians_and_speedup();
   csv_layout();
+  csv_ignores_the_locale();
   fs::remove_all(root);
 }
